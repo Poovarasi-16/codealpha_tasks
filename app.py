@@ -1,79 +1,174 @@
 import streamlit as st
 import pandas as pd
-import numpy as np
 import joblib
 
-# Load saved model and scaler
-model = joblib.load("best_disease_prediction_model.pkl")
-scaler = joblib.load("scaler.pkl")
-
-# Page configuration
 st.set_page_config(
-    page_title="Heart Disease Prediction",
-    page_icon="❤️",
-    layout="centered"
+    page_title="Credit Risk Prediction",
+    page_icon="🏦",
+    layout="wide"
 )
 
-# Title
-st.title("❤️ Heart Disease Prediction")
-st.write("Enter patient details to predict heart disease.")
+st.title("🏦 Credit Risk Prediction System")
+st.write("Predict whether a customer may default on a loan.")
 
-st.divider()
+st.success("Credit Risk Prediction App Started!")
+df = pd.read_csv("credit_risk_dataset.csv")
 
-# Patient inputs
-st.subheader("Patient Details")
+st.subheader("Dataset Preview")
+st.dataframe(df.head())
 
-age = st.number_input("Age", 29, 77, 45)
+st.write("Dataset Shape:", df.shape)
+st.subheader("Data Information")
 
-sex = st.selectbox("Sex", [0, 1],
-                   format_func=lambda x: "Female" if x == 0 else "Male")
+st.write("Missing Values:")
+st.write(df.isnull().sum())
 
-cp = st.selectbox("Chest Pain Type (cp)", [0, 1, 2, 3])
+st.write("Duplicate Rows:")
+st.write(df.duplicated().sum())
 
-trestbps = st.number_input("Resting Blood Pressure", 94, 200, 120)
+st.subheader("Statistical Summary")
+st.write(df.describe())
+st.subheader("Data Cleaning")
 
-chol = st.number_input("Cholesterol", 126, 564, 200)
+df = df.drop_duplicates()
 
-fbs = st.selectbox("Fasting Blood Sugar (fbs)", [0, 1])
+for col in df.select_dtypes(include="number").columns:
+    df[col] = df[col].fillna(df[col].median())
 
-restecg = st.selectbox("Resting ECG (restecg)", [0, 1, 2])
+st.success("Data Cleaning Completed!")
 
-thalach = st.number_input("Maximum Heart Rate", 71, 202, 150)
+st.write("Cleaned Dataset Shape:", df.shape)
+st.write("Remaining Missing Values:")
+st.write(df.isnull().sum())
+# Feature Engineering
+st.subheader("Feature Engineering")
 
-exang = st.selectbox("Exercise Induced Angina", [0, 1])
+if "loan_amnt" in df.columns and "loan_int_rate" in df.columns:
+    df["estimated_annual_interest"] = (
+        df["loan_amnt"] * df["loan_int_rate"] / 100
+    )
 
-oldpeak = st.number_input("Oldpeak", 0.0, 6.2, 1.0, step=0.1)
+st.success("Feature Engineering Completed!")
+st.dataframe(df.head())
+from sklearn.model_selection import train_test_split
+# Feature Encoding
 
-slope = st.selectbox("Slope", [0, 1, 2])
+st.subheader("Feature Encoding")
 
-ca = st.selectbox("Major Vessels (ca)", [0, 1, 2, 3, 4])
+# Separate input and target
+X = df.drop("loan_status", axis=1)
+y = df["loan_status"]
 
-thal = st.selectbox("Thal", [0, 1, 2, 3])
+# Convert categorical data into numerical data
+X = pd.get_dummies(X, drop_first=True)
 
-st.divider()
+st.success("Feature Encoding Completed!")
 
-# Prediction button
-if st.button("Predict Heart Disease", type="primary"):
+st.write("Encoded Dataset:")
+st.dataframe(X.head())
 
-    input_data = pd.DataFrame([[
-        age, sex, cp, trestbps, chol,
-        fbs, restecg, thalach, exang,
-        oldpeak, slope, ca, thal
-    ]], columns=[
-        'age', 'sex', 'cp', 'trestbps', 'chol',
-        'fbs', 'restecg', 'thalach', 'exang',
-        'oldpeak', 'slope', 'ca', 'thal'
-    ])
+# Split dataset
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, stratify=y
+)
 
-    scaled_data = scaler.transform(input_data)
+st.subheader("Train Test Split")
 
-    prediction = model.predict(scaled_data)
+st.write("Training Data Shape:", X_train.shape)
+st.write("Testing Data Shape:", X_test.shape)
 
-    st.subheader("Prediction Result")
+st.success("Train Test Split Completed!")
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, classification_report, roc_auc_score
+
+st.subheader("Random Forest Model Training")
+
+model = RandomForestClassifier(
+    n_estimators=100,
+    random_state=42
+)
+
+model.fit(X_train, y_train)
+
+y_pred = model.predict(X_test)
+y_prob = model.predict_proba(X_test)[:, 1]
+
+roc_auc = roc_auc_score(y_test, y_prob)
+
+st.write("ROC-AUC Score:", round(roc_auc, 4))
+
+accuracy = accuracy_score(y_test, y_pred)
+
+st.write("Model Accuracy:", round(accuracy * 100, 2), "%")
+
+st.write("Classification Report:")
+st.text(classification_report(y_test, y_pred))
+
+st.success("Model Training Completed!")
+st.subheader("Confusion Matrix")
+
+from sklearn.metrics import confusion_matrix
+import seaborn as sns
+import matplotlib.pyplot as plt
+
+cm = confusion_matrix(y_test, y_pred)
+
+fig, ax = plt.subplots()
+sns.heatmap(cm, annot=True, fmt="d", cmap="Blues", ax=ax)
+
+ax.set_xlabel("Predicted")
+ax.set_ylabel("Actual")
+
+st.pyplot(fig)
+# Credit Risk Prediction
+
+st.header("Credit Risk Prediction")
+
+st.write("Enter Customer Details to Predict Loan Default")
+
+input_data = {}
+for col in df.drop("loan_status", axis=1).columns:
+
+    if not pd.api.types.is_numeric_dtype(df[col]):
+
+        options = sorted(df[col].dropna().astype(str).unique().tolist())
+
+        if options:
+            input_data[col] = st.selectbox(
+                col,
+                options
+            )
+        else:
+            input_data[col] = "Unknown"
+            st.warning(f"No options available for {col}")
+
+    else:
+        median_value = pd.to_numeric(
+            df[col], errors="coerce"
+        ).median()
+
+        input_data[col] = st.number_input(
+            col,
+            value=float(median_value)
+        )
+
+if st.button("Predict Credit Risk"):
+
+    input_df = pd.DataFrame([input_data])
+
+    input_encoded = pd.get_dummies(input_df)
+
+    input_encoded = input_encoded.reindex(
+        columns=X.columns,
+        fill_value=0
+    )
+
+    prediction = model.predict(input_encoded)
 
     if prediction[0] == 1:
-        st.error("Heart Disease Risk Detected")
+        st.error("Loan Default Risk")
     else:
-        st.success("No Heart Disease Detected")
+        st.success("No Loan Default Risk")
 
-    st.info("This is an ML model prediction, not a medical diagnosis. Please consult a qualified doctor.")
+
+
